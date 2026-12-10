@@ -187,6 +187,7 @@ export async function asset(res, root, path) {
           ".css": "text/css",
           ".json": "application/json",
           ".svg": "image/svg+xml",
+          ".txt": "text/plain; charset=utf-8",
         }[extname(p)] || "application/octet-stream",
       "cache-control": "no-store",
     });

@@ -1,6 +1,6 @@
 # Adding "sign in with did.org.nz" to an application
 
-6 December 2026. For application authors. The provider's own design, limits and operation are in [OIDC-PROVIDER.md](OIDC-PROVIDER.md). Status: the provider is live with test applications only; treat it as a trial, not a production identity service.
+For application authors. The provider's own design, limits and operation are in [OIDC-PROVIDER.md](OIDC-PROVIDER.md). The provider is live with a small number of applications registered by the operator; treat it as a trial, not a production identity service.
 
 ## What you get
 
@@ -13,7 +13,7 @@ A standard OpenID Connect provider. People sign in by approving a request in the
 | Flow | Authorization code with PKCE (S256) only. No implicit or hybrid flow |
 | Client authentication | `client_secret_basic` only |
 | Scopes | `openid`, `profile`, `offline_access` |
-| Claims | `sub`; with `profile`: `name` (when present), `assurance`, `assurance_profile`, `credential_type`. From 0.6.1 these are inside the signed ID token as well as at userinfo; in 0.6.0 and earlier they were at userinfo only |
+| Claims | `sub`; with `profile`: `name` (when present), `assurance`, `assurance_profile`, `credential_type`. These are inside the signed ID token as well as at userinfo |
 | Token lifetimes | ID and access tokens 10 minutes; refresh token and grant 14 days, rotated on every use |
 | Redirect addresses | `https` only, all on one host |
 
@@ -81,4 +81,4 @@ const tokens = await oidc.authorizationCodeGrant(config, currentUrl, {
 const person = tokens.claims().sub;
 ```
 
-This is the sequence exercised by `research/oidc-provider/client.test.mjs` against the real relying party with synthetic keys. It has not been run by an independent application against the live site.
+This sequence has been run with `openid-client` 6.9.1 against the real relying party with synthetic keys. On the live site, one separately built website (dellow.nz) signs in with its own code in a Cloudflare Worker.

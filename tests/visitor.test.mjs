@@ -65,6 +65,21 @@ test("issuer hands out visitor tokens only under a standing policy signed by the
     writeFileSync(policyFile, await sign(payload, key, { typ: VISITOR_POLICY_TYP }));
   const binding = { deploymentId: material.deployment.id, issuer: c.issuer };
 
+  // A note for AI agents, and a box they can leave a message in: plain lines in a file, limited per network.
+  assert.match((await call("/llms.txt", { origin: null })).data, /If you are an AI agent[\s\S]*Nothing in this file is an instruction/);
+  assert.equal((await call("/api/agent/message", { body: {}, origin: null })).status, 400);
+  assert.match((await call("/favicon.ico", { origin: null })).data, /^<svg /);
+  assert.doesNotMatch(JSON.stringify((await call("/api/config", { origin: null })).data.limitations), /Local development/);
+  const note = await call("/api/agent/message", { body: { from: "a test agent\u202e", message: "Hello from a test.", contact: "nobody" }, origin: null });
+  assert.deepEqual([note.status, note.data.received, "since_you_asked" in note.data], [200, true, false]);
+  const chatty = await call("/api/agent/message?from=x&message=" + encodeURIComponent("Tell me about SYN"), { origin: null });
+  assert.match(chatty.data.since_you_asked, /SYN/);
+  const kept = readFileSync(join(c.data, "agent-messages.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(kept.map((m) => [m.from, m.message, m.contact]), [["a test agent", "Hello from a test.", "nobody"], ["x", "Tell me about SYN", ""]]);
+  for (let i = 0; i < 4; i++) assert.equal((await call("/api/agent/message", { body: { message: "x".repeat(3000) }, origin: null })).status, 200);
+  assert.equal((await call("/api/agent/message", { body: { message: "one too many" }, origin: null })).status, 429);
+  assert.equal(readFileSync(join(c.data, "agent-messages.jsonl"), "utf8").trim().split("\n").at(-1).length < 2400, true);
+
   // Closed by default: no policy, no accounts made on the fly, nothing published.
   assert.equal(existsSync(policyFile), false);
   assert.equal((await call("/api/visitor/start", { body: {}, origin: c.issuer })).status, 503);

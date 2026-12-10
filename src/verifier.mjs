@@ -952,6 +952,10 @@ export function startVerifier(c) {
           403,
           "Machine read scope does not permit administration or writes",
         );
+      if (req.method === "GET" && u.pathname === "/llms.txt")
+        return asset(res, "public", "/llms.txt");
+      if (req.method === "GET" && ["/favicon.svg", "/favicon.ico"].includes(u.pathname))
+        return asset(res, "public", "/favicon.svg");
       if (req.method === "GET" && u.pathname === "/")
         return asset(res, "public", "/rp.html");
       if (

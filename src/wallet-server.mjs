@@ -7,7 +7,7 @@ export function startWallet(c) {
     async (req, res, u) => {
       if (req.method !== "GET") throw fail(405, "Method not allowed");
       if (u.pathname === "/health")
-        return reply(res, 200, { status: "ok", service: "wallet", version: "0.6.6" });
+        return reply(res, 200, { status: "ok", service: "wallet", version: "0.6.8" });
       if (u.pathname === "/api/config")
         return reply(res, 200, {
           issuer: c.issuer,
@@ -24,6 +24,8 @@ export function startWallet(c) {
         });
       // Public statement letting Android open the native wallet for a camera-scanned sign-in QR.
       // It names the app and its installation certificate; it grants the app no authority here.
+      if (u.pathname === "/llms.txt") return asset(res, "public", "/llms.txt");
+      if (["/favicon.svg", "/favicon.ico"].includes(u.pathname)) return asset(res, "public", "/favicon.svg");
       if (u.pathname === "/.well-known/assetlinks.json")
         return asset(res, "public", "/assetlinks.json");
       // "/visitor" is the same wallet page at an address the native app does not claim, so a

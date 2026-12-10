@@ -108,6 +108,7 @@ Run the tests with `pnpm test`, or inside the built image with `pwsh -File scrip
 
 ## Read more
 
+- [A guide to follow: from a demo token to an unlocked page](docs/GUIDE.md)
 - [Architecture and trust boundaries](docs/ARCHITECTURE.md)
 - [Demo visitor tokens](docs/VISITOR-TOKENS.md)
 - [The OpenID Connect provider](docs/OIDC-PROVIDER.md) and [adding "Sign in with did.org.nz" to an application](docs/OIDC-APPLICATIONS.md)

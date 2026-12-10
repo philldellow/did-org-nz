@@ -1,105 +1,113 @@
-# OpenID Connect provider in front of the platform
+# The OpenID Connect provider
 
-6 December 2026. Status: **implemented in source behind an off-by-default switch and tested on the host; not reviewed independently, not in any built image, not deployed.** The live service (image 0.4.0) does not contain it. Owner request: "add an openID connect provider in front of it so that the provider handles app registrations standard tokens sessions and recovery".
+Status: live at `https://verify.did.org.nz/oidc` since 6 December 2026, with applications registered by the operator only. It has had two independent read-only reviews and no audit. Treat it as a trial, not a production identity service.
 
 ## What it is for
 
-Today an application that wants "sign in with the did.org.nz wallet" would have to speak OpenID4VP, pin the owner anchor and follow trust bundles itself. Almost no ordinary software does. An OpenID Connect provider (OP) lets any standard application register once and receive standard tokens, while this platform keeps doing the wallet verification behind it.
+An application that wanted "sign in with the did.org.nz wallet" directly would have to speak OpenID4VP, pin the owner anchor and follow trust bundles itself. Almost no ordinary software does. An OpenID Connect provider lets any standard application register once and receive standard tokens, while the platform keeps doing the wallet verification behind it.
 
 ```
-application  --OIDC authorization code + PKCE-->  provider  --existing OpenID4VP + strict PQ checks-->  wallet
+application  --OIDC authorization code + PKCE-->  provider  --OpenID4VP + strict PQ checks-->  wallet
 application  <--ID token / access token / refresh--  provider
 ```
+
+Application authors should start with [OIDC-APPLICATIONS.md](OIDC-APPLICATIONS.md). This page covers design, operation and limits.
 
 ## Choice: the `oidc-provider` library, inside the relying-party service
 
 | Option | Result |
 | --- | --- |
-| **`oidc-provider` 9.16.0 (chosen)** | MIT, OpenID Certified implementation, same author as the `jose` library already pinned here, three direct dependencies (`jose`, `koa`, `debug`), released 1 December 2026. Supports ML-DSA-44/65/87 keys (`AKP`) for ID tokens. Runs in the existing Node 24 image. The login step is application code, which is exactly where the wallet presentation belongs. |
-| Authentik | Named in SPEC.md as optional. A full product (server, worker, PostgreSQL; about 2 GB RAM) with its own user database, password and email-recovery flows. It cannot use a wallet presentation as its login without this platform first becoming an OIDC provider for it to federate to, so it would be a second layer on top of the same work, and its password/email accounts would be a classical side door. Rejected for now; nothing here prevents adding it later as a client of this provider. |
+| **`oidc-provider` 9.16.0 (chosen)** | MIT, an OpenID Certified implementation, by the author of the `jose` library already used here, three direct dependencies. Supports ML-DSA keys (`AKP`) for ID tokens. Runs in the existing Node 24 image. The login step is application code, which is exactly where the wallet presentation belongs. |
+| Authentik | A full product (server, worker, PostgreSQL; about 2 GB RAM) with its own user database, password and email-recovery flows. It cannot use a wallet presentation as its login unless this platform is first an OIDC provider for it to federate to, and its password and email accounts would be a classical side door. Not used; nothing prevents adding it later as a client of this provider. |
 | Keycloak, Zitadel, Ory Hydra | Same federation problem, heavier or headless. Not evaluated further. |
 
-SPEC.md asks for "the smallest maintainable stack" and not to "add an unnecessary service solely because it supports a PQ algorithm". The library meets the request without a new service, database engine or hostname.
+The library adds no new service, database engine or hostname. It is mounted in the relying-party service (`src/verifier.mjs`) under `/oidc`. That service already verifies presentations, pins the owner authority, holds no issuer keys and has its own database. The provider reuses its wallet sign-in and adds token-signing keys of its own.
 
-**Placement:** mounted in the relying-party service (`src/verifier.mjs`) under `https://verify.did.org.nz/oidc`. That service already verifies presentations, pins the owner authority, holds no issuer keys and has its own database. The provider reuses its wallet sign-in and adds token-signing keys of its own. No new DNS name or tunnel route is needed.
+## What it provides
 
-## How the four requested functions map
-
-- **App registrations.** Operator-defined clients, plus RFC 7591 dynamic registration that requires an operator-issued initial access token. Redirect URIs are exact-match. PKCE is mandatory.
-- **Standard tokens.** ID token, access token, refresh token, userinfo, revocation, discovery and JWKS, as the library implements them.
-- **Sessions.** The provider's own session (cookie + stored record) gives single sign-on across registered apps; `max_age`/`prompt=login` force a fresh wallet presentation; RP-initiated logout ends it.
-- **Recovery.** There is no password to reset, deliberately. The provider's `sub` is the platform's stable subject URN, not the wallet key. A person who loses a phone goes through the existing loss-and-reissue path (new holder key, owner PQ approval, old credential revoked) and then signs in to every registered app as the same `sub`. Applications therefore need no recovery flow of their own. An email/password reset is **not** offered: SPEC.md forbids a classical reset from standing in for strict authority.
+- **Application registration.** Clients defined by the operator, plus RFC 7591 dynamic registration that needs an initial access token issued by the operator. Redirect addresses are exact-match and https only. PKCE is mandatory. Response type `code` only.
+- **Standard tokens.** ID token, access token, refresh token, userinfo, revocation, discovery and a published key set, as the library implements them.
+- **Sessions.** The provider's own session gives single sign-on across registered applications; `max_age` and `prompt=login` force a fresh wallet presentation; sign-out started by an application ends it.
+- **Recovery.** There is no password to reset, deliberately. A person who loses a phone goes through loss and reissue (new holder key, owner approval, old credential revoked) and then signs in to every application as the same person. Applications need no recovery flow of their own. An email or password reset is not offered: a classical reset must not stand in for strict authority.
 
 ## Post-quantum policy (no silent fallback)
 
-- Two provider signing keys with separate purposes: ML-DSA-87 and ES256. The algorithm is fixed **per registered client** (`id_token_signed_response_alg`); the default for new registrations is ML-DSA-87. A client registered as PQ never receives a classical token and the reverse; algorithms outside these two cannot be registered.
-- Every sign-in, for either kind of client, is still a strict ML-DSA-87 wallet presentation verified under the pinned owner authority. What differs is only the token handed to the application.
-- A **classical (ES256) client is a compatibility surface**: its tokens are forgeable by a quantum-capable attacker and must not be accepted by strict resources. The token header names its algorithm, and a verifier must pin the one it expects. PQ-only resources of this platform keep requiring the wallet presentation or a PQ token, never a classical one.
-- An ML-DSA-87 ID token is about 6.4 kB (354 bytes for ES256). Applications that put ID tokens in cookies or URLs will not cope; that is a reason to register as classical knowingly, not for the provider to downgrade.
-- Provider tokens never authorise issuance, key, trust or policy changes. Those remain owner PQ-signed operator approvals.
-- The provider adds to what the relying-party host can do if compromised: it can mint tokens for registered applications. It still holds no issuer key and cannot issue credentials.
+- Two provider signing keys with separate purposes: ML-DSA-87 and ES256. The algorithm is fixed **per registered application**; the default is ML-DSA-87. An application registered as post-quantum never receives a classical token, and the reverse. No other algorithm can be registered.
+- Every sign-in, for either kind of application, is still a strict ML-DSA-87 wallet presentation verified under the pinned owner authority. Only the token handed to the application differs.
+- A **classical (ES256) application is a compatibility surface.** Its tokens could be forged by a quantum-capable attacker and must not be accepted by strict resources. The token header names its algorithm; a verifier must pin the one it expects.
+- An ML-DSA-87 ID token is about 6.4 kB (354 bytes for ES256). Applications that put ID tokens in cookies or URLs will not cope. That is a reason to register as classical knowingly, not for the provider to downgrade.
+- Provider tokens never authorise issuance, key, trust or policy changes. Those remain owner-signed operator approvals.
+- The provider adds to what a compromised relying-party host can do: it can mint tokens for registered applications. It still holds no issuer key and cannot issue credentials.
 
-## What is implemented
+## How sign-in works
 
-- `src/provider.mjs`: library configuration, storage adapter on the relying party's SQLite store (`oidc:*` records with their own expiry), key loading, forced public origin (request `Host`/forwarded headers are overwritten from configuration, never trusted), https-only redirect addresses for web applications, response type `code` only, PKCE required.
-- `src/verifier.mjs`: when `OIDC_PROVIDER=1`, the provider is mounted at `/oidc` and the sign-in page at `/interaction/<uid>`. Sign-in creates an ordinary wallet presentation request **tagged with that interaction**; the completed presentation can finish only that interaction, is consumed by it, and does not open the demonstration's protected page. Consent is a separate explicit step. Cross-site POSTs are refused by the existing origin check.
-- **Revocation reaches tokens.** The credential presented at sign-in is kept with the account record and re-verified in full (trust, validity, fresh status list) for every token, refresh and userinfo response. A revoked or expired credential ends refresh and userinfo immediately and signs the provider session out, so the next step is a new wallet presentation. Already-issued ID/access tokens remain valid at the application until they expire (10 minutes).
-- `scripts/oidc.mjs`: `init` (creates the ML-DSA-87 key, the ES256 key and the cookie key; refuses to overwrite), `client-add`, `client-list`, `client-remove`, `registration-token`. Client secrets and registration tokens are written to a file the operator names and never printed.
-- Lifetimes: provider session 8 hours, access and ID tokens 10 minutes, refresh tokens and grants 14 days (rotating), authorization code 60 seconds, interaction 10 minutes.
+- `src/provider.mjs`: library configuration, a storage adapter on the relying party's SQLite store, key loading, and a forced public origin (request `Host` and forwarded headers are overwritten from configuration, never trusted).
+- `src/verifier.mjs`: when `OIDC_PROVIDER=1`, the provider is mounted at `/oidc` and the sign-in page at `/interaction/<uid>`. Sign-in creates a wallet presentation request **tagged with that sign-in**. The completed presentation can finish only that sign-in and is consumed by it. Cross-site POSTs are refused.
+- **Confirmation code.** When the wallet's presentation is accepted, the service tells the wallet alone a six-digit code and the application's name. The browser that started the sign-in must supply the code; three wrong attempts end it. Without this, someone could start a sign-in in their own browser, send the QR to a victim, and be signed in as the victim when the victim approved it.
+- **Person or visitor.** Each application is registered for approved-person credentials or for demo visitor tokens (`--credential person|visitor`). The browser cannot choose, and neither kind is accepted for the other. For visitor applications the page gives consent itself, because the phone has already shown and agreed to the same disclosure.
+- **Revocation reaches tokens.** The credential presented at sign-in is kept with the account record and verified again in full (trust, validity, fresh status list) for every token, refresh and userinfo response. A revoked or expired credential ends refresh and userinfo at once and signs the provider session out. ID and access tokens already issued remain valid at the application until they expire (10 minutes).
+- **Each application sees its own identifier for a person** (pairwise subjects), derived from a secret in the provider key file, the host of the application's redirect addresses and the person's platform subject. Two applications on different hosts cannot match their users.
+- Lifetimes: provider session 8 hours, access and ID tokens 10 minutes, refresh tokens and grants 14 days (rotating), authorization code 60 seconds, sign-in 10 minutes.
 
-## Turning it on (done 6 December 2026 for an attended test; one throwaway application)
+## Operating it
 
-1. `node scripts/oidc.mjs init` with the relying party's `SECRETS_DIR`; keys land in `<secrets>/oidc/keys.json`.
-2. Build an image containing the new dependency (0.5.0); 0.4.0 cannot run it.
-3. In `deploy/compose.public.yaml`, give the verifier service `OIDC_PROVIDER: "1"` and a read-only mount of `<secrets>/oidc` at `/keys/oidc`; recreate the verifier. This restarts a live service and needs the owner's go-ahead.
-4. Register applications with `client-add` (run against the verifier's data directory).
+All commands are `node scripts/oidc.mjs <command>`, run in the operator context with the relying party's data and secrets directories.
 
-## Tested with an off-the-shelf client
+| Command | What it does |
+| --- | --- |
+| `init` | Creates the ML-DSA-87 key, the ES256 key, the cookie key and the pairwise secret. Refuses to overwrite |
+| `client-add --id --name --redirect <uri> [--profile pq\|classical] [--credential person\|visitor] --secret-out <file>` | Registers an application. The secret is written to the file and never printed |
+| `client-list`, `client-remove` | Lists or removes applications. Removal ends that application's refresh tokens |
+| `registration-token`, `registration-token-revoke` | Issues or cancels tokens for self-registration (post-quantum profile only) |
+| `rotate-keys [--compromised yes]` | Replaces the signing and cookie keys |
 
-`research/oidc-provider/client.test.mjs` drives the real relying party with `openid-client` 6.9.1 (discovery, PKCE, state and nonce checks, code exchange, ID token validation, userinfo, refresh) for both profiles: 2/2 on the host. The library validated ML-DSA-87 ID tokens without any special configuration (Node 24). Same author as the provider library, so it is not evidence about other vendors' clients; many will not accept ML-DSA-87 yet and would need the operator-registered classical profile. Not tested in a real browser or with another language's client.
+To turn the provider on: run `init`, give the relying-party service `OIDC_PROVIDER=1` and a read-only mount of the key directory, and recreate the service.
 
-## Replacing the provider's signing keys
+### Replacing the signing keys
 
-```powershell
-# One-off operator context (writes <secrets>/oidc/keys.json; prints key identifiers only):
-docker compose -f deploy/compose.public.yaml -f deploy/compose.public.operator.yaml run --rm --no-deps -T --entrypoint node operator scripts/oidc.mjs rotate-keys
-docker compose -f deploy/compose.public.yaml up -d --force-recreate verifier
-```
+After `rotate-keys` and a restart, new ML-DSA-87 and ES256 keys sign. The pair they replaced stays in the published key set, and the previous cookie key stays accepted, until the next rotation, so sessions and tokens issued just before the restart keep working. A second rotation within 15 minutes is refused, because the running service may not have restarted onto the first.
 
-New ML-DSA-87 and ES256 keys sign from the restart on. The pair they replaced stays in the published key set, and the previous cookie key stays accepted, until the next rotation, so browser sessions and tokens issued just before the restart keep working. Anything older is dropped. A second rotation within 15 minutes is refused, because the running service may not have been restarted onto the first. **After a suspected key theft** use `rotate-keys --compromised yes` and restart: nothing old is kept, everyone is signed out, and tokens signed by the stolen key stop verifying as soon as applications refresh the key set. The file is staged, flushed and renamed; it is validated before it replaces the good one. Applications fetch the key set themselves; one that caches it for a long time may reject new tokens until it refreshes. The sequenced server backup includes the provider key file (everything under the secrets directory except the backup password); take a backup after `init`, `add-pairwise-salt` and each rotation. Sequence 4 predates the provider keys.
+**After a suspected key theft** use `rotate-keys --compromised yes` and restart. Nothing old is kept, everyone is signed out, and tokens signed by the stolen key stop verifying as soon as applications refresh the key set.
 
-### A second vendor: Python Authlib 1.6.5 (finding)
+The key file is validated before it replaces the good one. Take a backup after `init` and after each rotation. The pairwise secret is never rotated: **losing or changing it changes who every application thinks each person is.**
 
-Same test file, ID token validation only (the test supplies the token and key set; Authlib did not drive the browser steps). Result on the host:
+Rotation is covered by automated tests. It has not been run against the live keys.
 
-- **Classical (ES256) tokens validate**, with nonce and issuer mismatches refused, **but only after the application removes the post-quantum key from the published key set.** Given the key set as published, Authlib fails with `KeyError: 'AKP'` before it looks at any signature: its key-set parser does not skip key types it does not know.
-- **ML-DSA-87 tokens are not supported** by that library.
+## Client libraries
 
-So a classical application is not automatically safe from the post-quantum key's presence: libraries that parse every published key strictly will break until they learn the `AKP` key type or the application filters the set. The standard gives one key-set address per provider, so the provider cannot serve a different set per application. Tell classical application authors this up front; test their library before registering them.
+- **`openid-client` 6.9.1 on Node 24** completed discovery, PKCE, state and nonce checks, code exchange, ID token validation, userinfo and refresh for both profiles, and validated ML-DSA-87 ID tokens with no special configuration. It has the same author as the provider library, so it says little about other vendors.
+- **Python Authlib 1.6.5** validated ES256 ID tokens only after the application removed the post-quantum key from the published key set. Given the set as published it failed with `KeyError: 'AKP'` before looking at any signature. It does not support ML-DSA-87.
+- **A separately built website**, dellow.nz, signs in against the live provider and verifies its ML-DSA-87 ID tokens in a Cloudflare Worker.
+
+A classical application is therefore not automatically safe from the post-quantum key's presence. The standard gives one key-set address per provider, so the provider cannot serve a different set per application. Test an application's library before registering it.
 
 ## Known limits
 
-- Signing out at did.org.nz ends the browser session only. An application that was granted continued access (`offline_access`) keeps refreshing until its grant expires (14 days), the person signs in with a different credential, or the credential is revoked. This is the standard behaviour. From 0.5.3 a signed-in person can open `https://verify.did.org.nz/grants` to see each application that holds access and withdraw it; withdrawal ends that application's codes and tokens at once (tested; page not yet seen in a browser). It needs the provider browser session, so after signing out a person signs in to any application first.
-- While an old and a reissued credential for the same person both still verify, whoever signs in last ends the other's sessions. Only revoking the old credential at the issuer stops the old holder; do that first when a phone is lost.
-- Replaced signing keys stay in the key file (private halves included) until the next rotation, because the library needs them to publish the old public keys.
-- `response_mode=form_post`, and a post-sign-out return to an application on another origin, are blocked by the service's `form-action 'self'` policy. The library's self-submitting page used for sign-out without a session and for switching person works: the library adds that script's hash to the policy header (tested).
-- Stored credentials of people with no remaining session, grant or token are deleted 15 days after their last sign-in (sweep every 10 minutes; a failing sweep is audited as `oidc-sweep-failed`); they simply sign in again.
-- **Open, serious: QR/session swapping (found by the independent review).** Someone can start a sign-in in *their own* browser, send the resulting QR or wallet link to a victim, and if the victim approves it on their phone the attacker's browser is signed in as the victim. The interaction binding does not prevent this: it ties the presentation to the attacker's own sign-in. The demonstration page always had this exposure for a five-minute page; with the provider the prize is an eight-hour session at every registered application and fourteen-day refresh tokens. The installed wallet (release 7) cannot show which application is asking, and its strict parser rejects unknown request fields, so the fix needs a wallet release: show the application name and a short code on both devices and have the person confirm they match. **Mitigation (deployed in 0.5.1 and native release 9; one attended sign-in passed; fixes after review not re-reviewed):** when the wallet's presentation for a provider sign-in is accepted, the service tells the wallet alone a 6-digit code and the application name; the browser that started the sign-in has to supply that code (three attempts). An attacker who sent their own QR holds the browser but not the code. This does not stop a fake page that persuades the person to type the code there; the wallet warns never to share it. Do not enable the provider for anything of value until this is deployed, in the installed wallet, and reviewed.
-- Self-registration is limited to ML-DSA-87, `client_secret_basic`, https redirect addresses and no server-fetched client documents; classical applications are registered only by the operator. A registration token is multi-use for up to 24 hours; `registration-token-revoke` cancels all outstanding ones.
-- An issuer or status outage makes token, refresh and userinfo calls fail with a server error (retryable) rather than signing people out; only a definite refusal (revoked, expired, untrusted) ends access. While the issuer is unreachable nobody can refresh.
-- Signing in with a different credential for the same person (loss and reissue, or renewal) ends every session, grant and token previously held for that person, on all devices.
-- `response_mode=form_post` and possibly cross-origin post-logout redirects are blocked by the service's content security policy (not verified in a browser).
-- Browser-only applications (public clients calling the token endpoint from page script on another origin) are refused by the origin check. Server-side and native applications work.
-- From 0.5.3 every application receives its own identifier for a person (pairwise subjects), derived from a secret in the provider key file, the host of the application's redirect addresses and the person's platform subject. Two applications on different hosts cannot match their users; registrations sharing a host share the identifier. The secret is never rotated, not even by `rotate-keys --compromised yes`: **losing or changing it changes who every application thinks each person is**, so the key file must be in the backup. An application whose redirect addresses span several hosts cannot register.
-- Error, sign-out confirmation and signed-out pages are the site's own (in source after 0.5.1; not yet deployed, not seen in a browser).
-- One provider key of each kind; rotation procedure not written. Losing `keys.json` invalidates all sessions and tokens; it holds no identity authority and can be regenerated.
-- The relying party now stores each signed-in person's credential (not their key) for as long as their account record exists; previously it kept it for five minutes. There is no pruning of account records yet.
-- Rate limiting is the service-wide per-address limit; there is no per-client limit.
-- Memory: the relying party runs with a 96 MiB heap and a 160 MiB container limit; measured only in host tests so far.
-- One independent read-only review (2 high, 2 medium, 10 low): all addressed in code except QR/session swapping above; the fixes themselves have not been re-reviewed. Not tested with a third-party OIDC client library or a real browser.
+- **The confirmation code does not stop a fake page that persuades the person to type the code there.** The wallet warns never to share it. Stronger binding would need the devices to prove they are near each other.
+- Signing out at did.org.nz ends the browser session only. An application granted continued access (`offline_access`) keeps refreshing until its grant expires, the person signs in with a different credential, or the credential is revoked. A signed-in person can see and withdraw each application's access at `https://verify.did.org.nz/grants`.
+- Signing in with a different credential for the same person (loss and reissue, or renewal) ends every session, grant and token previously held for that person, on all devices. While an old and a reissued credential both still verify, whoever signs in last ends the other's sessions; revoke the old credential first when a phone is lost.
+- An issuer or status outage makes token, refresh and userinfo calls fail with a retryable server error. It does not sign people out. While the issuer is unreachable nobody can refresh.
+- Replaced signing keys stay in the key file, private halves included, until the next rotation, because the library needs them to publish the old public keys.
+- `response_mode=form_post`, and a return after sign-out to an application on another origin, are blocked by the service's `form-action 'self'` policy.
+- Browser-only applications that call the token endpoint from page script on another origin are refused. Server-side and native applications work.
+- An application whose redirect addresses span several hosts cannot register. Registrations that share a host share the person's identifier.
+- Self-registration is limited to ML-DSA-87, `client_secret_basic` and https redirect addresses. A registration token can be used more than once for up to 24 hours.
+- The relying party stores each signed-in person's credential (not their key). It is deleted 15 days after their last sign-in once no session, grant or token remains.
+- Rate limiting is the service-wide limit per address. There is no limit per application.
+- The findings of both reviews were fixed, but the fixes have not been reviewed again by anyone other than their author.
 
-## Evidence so far
+## Tests
 
-`research/oidc-provider/spike.test.mjs` (synthetic in-memory keys, loopback only, Node 24.22.3, library 9.16.0): discovery and JWKS with no private members; ML-DSA-87 ID token for a strict client verified with `jose` and rejected by a classical-only verifier; ES256 token for a compatibility client rejected by a PQ-only verifier; nonce, PKCE required, code replay refused and revoking everything issued from it; refresh keeps the algorithm; one wallet login serves a second app through the provider session; a fresh browser or `max_age=0` forces a new login; dynamic registration refused without an initial access token, `none`/`RS256` refused, default ML-DSA-87; userinfo; revocation. The login step in the spike is a stub standing in for the verified wallet presentation.
+`tests/oidc-provider.test.mjs` runs the real relying party and the real library against a synthetic issuer and keys over loopback, with the wallet simulated by signing the presentation. It covers:
 
-`tests/oidc-provider.test.mjs` (real `startVerifier`, real library, synthetic issuer and keys over loopback; the wallet is simulated by signing the presentation): provider absent and all its routes 404 unless enabled; refuses to load without the exact two-key profile; discovery and JWKS under the configured public issuer even when the request forges forwarded headers; operator client registration with secrets only in files, duplicate/plain-http/secretless registrations refused; the sign-in page; login refused without a wallet presentation, without the interaction cookie, from another origin, with a presentation made for the demonstration page or for another interaction, and on replay; consent refused before sign-in or without an explicit allow; ML-DSA-87 ID token verified with `jose`, `sub` equal to the platform subject, nonce bound, rejected by a classical-only verifier; userinfo claims; wrong client secret; single sign-on to a classical application with exactly one wallet presentation; refresh; credential revocation ending refresh, userinfo and single sign-on; cancel; missing PKCE, other response types, unknown redirect address and unknown client refused; developer self-registration only with the operator's token and only within the algorithm rule; removing an application ending its refresh tokens.
+- the provider being absent, with every route 404, unless enabled, and refusing to start without its exact key profile;
+- discovery and the key set under the configured public origin even when the request forges forwarded headers;
+- registration with secrets only in files; duplicate, plain-http and secretless registrations refused;
+- sign-in refused without a wallet presentation, without the sign-in cookie, from another origin, with a presentation made for another sign-in, and on replay;
+- the confirmation code: swapping, wrong, missing and cross-sign-in codes, and the three-attempt limit;
+- ML-DSA-87 ID tokens verified with `jose` and rejected by a classical-only verifier; nonce binding; userinfo; refresh;
+- revocation ending refresh, userinfo and single sign-on;
+- key rotation across a restart, twice, with sessions, refresh tokens and old ID tokens still valid;
+- sign-out, the access page, pairwise identifiers and record pruning.
+
+`tests/visitor.test.mjs` covers the person and visitor split.

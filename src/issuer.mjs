@@ -305,7 +305,7 @@ export function startIssuer(c) {
         status: "ok",
         service: "issuer",
         profile: PROFILE,
-        version: "0.6.8",
+        version: "0.6.9",
       });
     if (req.method === "GET" && u.pathname === "/api/config")
       return reply(res, 200, {
@@ -654,7 +654,7 @@ export function startIssuer(c) {
       admin(req);
       return reply(res, 200, {
         service: "issuer",
-        version: "0.6.8",
+        version: "0.6.9",
         runtime: process.version,
         http: server.metrics,
         memory: process.memoryUsage(),

@@ -1,6 +1,6 @@
 services:
   operator:
-    image: did-platform:0.6.8
+    image: did-platform:0.6.9
     profiles: [operator]
     entrypoint: [node,scripts/operator.mjs]
     command: [queue]

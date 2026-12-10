@@ -5,7 +5,7 @@
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Tests = @('tests/backup.test.mjs'))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$image = if ($env:DID_TEST_IMAGE) { $env:DID_TEST_IMAGE } else { 'did-platform:0.6.8' }
+$image = if ($env:DID_TEST_IMAGE) { $env:DID_TEST_IMAGE } else { 'did-platform:0.6.9' }
 $mounts = foreach ($name in 'src', 'scripts', 'tests', 'public', 'package.json') {
   '-v'; (Join-Path $root $name) + ':/app/' + $name + ':ro'
 }

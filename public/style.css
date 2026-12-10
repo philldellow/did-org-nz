@@ -429,3 +429,16 @@ summary {
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
 
 .account-app .task-card { border-color: #4da38d; }
+
+.source-card { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 1.5rem; align-items: center; background: linear-gradient(135deg, #0d2233 0%, #0b2b36 100%); border-color: #2f6a66; }
+.source-card h2 { margin-top: 0; }
+.source-card .source-copy p:not(.step-label) { color: var(--muted); }
+.source-term { border: 1px solid var(--line); border-radius: 12px; background: #050f19; overflow: hidden; box-shadow: 0 14px 34px rgba(0, 0, 0, .4); }
+.term-bar { display: flex; align-items: center; gap: .4rem; padding: .55rem .8rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .75rem; }
+.term-bar span { width: .6rem; height: .6rem; border-radius: 50%; background: #264355; }
+.term-bar span:first-child { background: var(--accent); }
+.term-bar b { margin-left: .5rem; font-weight: 500; }
+.source-term pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: .9rem 1rem; max-height: none; font-size: .8rem; line-height: 1.75; }
+.source-term .p { color: var(--accent); }
+.source-term .c { color: #6f95a8; }
+@media (max-width: 720px) { .source-card { grid-template-columns: 1fr; } }

@@ -1,6 +1,6 @@
 name: did-public
 x-runtime: &runtime
-  image: did-platform:0.6.10
+  image: did-platform:0.6.11
   restart: unless-stopped
   init: true
   user: "1000:1000"

@@ -227,6 +227,11 @@ export function startIssuer(c) {
     });
   };
   const count = demoStats(db, c.data, "issuer");
+  // A bare number of page views that arrived from LinkedIn: by the Referer header where the browser sends one,
+  // or by a link written as ?from=linkedin. Nothing about the visitor is kept.
+  const fromLinkedIn = (req, u) =>
+    /^(https?:\/\/([a-z0-9-]+\.)*(linkedin\.com|lnkd\.in)(\/|$)|android-app:\/\/com\.linkedin\.)/i.test(String(req.headers.referer || "").slice(0, 200)) ||
+    u.searchParams.get("from") === "linkedin";
   const counted = (error, stat) => Object.assign(error, { stat });
   const closed = () => counted(fail(503, "Demo tokens are not being issued at the moment"), "refusedClosed");
   const people = () => db.count("account") - db.count("account", { visitor: 1 });
@@ -305,7 +310,7 @@ export function startIssuer(c) {
         status: "ok",
         service: "issuer",
         profile: PROFILE,
-        version: "0.6.10",
+        version: "0.6.11",
       });
     if (req.method === "GET" && u.pathname === "/api/config")
       return reply(res, 200, {
@@ -654,7 +659,7 @@ export function startIssuer(c) {
       admin(req);
       return reply(res, 200, {
         service: "issuer",
-        version: "0.6.10",
+        version: "0.6.11",
         runtime: process.version,
         http: server.metrics,
         memory: process.memoryUsage(),
@@ -1067,10 +1072,12 @@ export function startIssuer(c) {
     // Page views are bare per-day numbers (no address, no browser details) so the owner can see whether anyone came.
     if (req.method === "GET" && u.pathname === "/") {
       count("viewHome");
+      if (fromLinkedIn(req, u)) count("viewFromLinkedIn");
       return asset(res, "public", "/index.html");
     }
     if (req.method === "GET" && u.pathname === "/try") {
       count("viewTry");
+      if (fromLinkedIn(req, u)) count("viewFromLinkedIn");
       return asset(res, "public", "/try.html");
     }
     if (

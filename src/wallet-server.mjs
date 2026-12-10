@@ -7,7 +7,7 @@ export function startWallet(c) {
     async (req, res, u) => {
       if (req.method !== "GET") throw fail(405, "Method not allowed");
       if (u.pathname === "/health")
-        return reply(res, 200, { status: "ok", service: "wallet", version: "0.6.9" });
+        return reply(res, 200, { status: "ok", service: "wallet", version: "0.6.10" });
       if (u.pathname === "/api/config")
         return reply(res, 200, {
           issuer: c.issuer,

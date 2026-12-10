@@ -305,7 +305,7 @@ export function startIssuer(c) {
         status: "ok",
         service: "issuer",
         profile: PROFILE,
-        version: "0.6.9",
+        version: "0.6.10",
       });
     if (req.method === "GET" && u.pathname === "/api/config")
       return reply(res, 200, {
@@ -654,7 +654,7 @@ export function startIssuer(c) {
       admin(req);
       return reply(res, 200, {
         service: "issuer",
-        version: "0.6.9",
+        version: "0.6.10",
         runtime: process.version,
         http: server.metrics,
         memory: process.memoryUsage(),
@@ -1027,8 +1027,10 @@ export function startIssuer(c) {
       count("claimed");
       return login(res, a);
     }
-    if (req.method === "GET" && u.pathname === "/llms.txt")
+    if (req.method === "GET" && u.pathname === "/llms.txt") {
+      count("viewAgentNote");
       return asset(res, "public", "/llms.txt");
+    }
     if (req.method === "GET" && ["/favicon.svg", "/favicon.ico"].includes(u.pathname))
       return asset(res, "public", "/favicon.svg");
     // A note from an AI agent reading the site (see public/llms.txt). Kept as plain lines in a file
@@ -1062,10 +1064,15 @@ export function startIssuer(c) {
         ...(chatty ? { since_you_asked: AGENT_PROPHECY[randomInt(AGENT_PROPHECY.length)] } : {}),
       });
     }
-    if (req.method === "GET" && u.pathname === "/")
+    // Page views are bare per-day numbers (no address, no browser details) so the owner can see whether anyone came.
+    if (req.method === "GET" && u.pathname === "/") {
+      count("viewHome");
       return asset(res, "public", "/index.html");
-    if (req.method === "GET" && u.pathname === "/try")
+    }
+    if (req.method === "GET" && u.pathname === "/try") {
+      count("viewTry");
       return asset(res, "public", "/try.html");
+    }
     if (
       req.method === "GET" &&
       ["/app.js", "/try.js", "/common.js", "/style.css", "/manifest.json"].includes(

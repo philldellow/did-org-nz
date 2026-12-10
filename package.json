@@ -1,6 +1,6 @@
 {
   "name": "did-org-nz-platform",
-  "version": "0.6.9",
+  "version": "0.6.10",
   "private": true,
   "type": "module",
   "engines": {

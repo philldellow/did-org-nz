@@ -13,7 +13,7 @@ foreach ($name in $files.Keys) {
     foreach ($field in $day.Value.PSObject.Properties) { $days[$day.Name][$field.Name] = $field.Value }
   }
 }
-$steps = "started", "claimed", "enrolled", "issued", "unlockRequested", "walletApproved", "unlocked"
+$steps = "viewHome", "viewTry", "viewAgentNote", "agentMessages", "started", "claimed", "enrolled", "issued", "unlockRequested", "walletApproved", "unlocked"
 $refusals = "refusedNetworkLimit", "refusedDailyAllowance", "refusedTotalAllowance", "busyRefusals", "refusedClosed", "ticketRejected", "refusedRealAccount", "refusedKnownKey", "wrongCode", "abandonedRemoved"
 $days.Keys | Sort-Object | ForEach-Object {
   $row = [ordered]@{ "day (UTC)" = $_ }

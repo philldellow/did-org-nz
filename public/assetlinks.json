@@ -1,0 +1,1 @@
+[{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "android_app", "package_name": "nz.org.did.wallet", "sha256_cert_fingerprints": ["B9:D7:7F:A7:0E:66:C7:32:E3:97:96:6C:D6:FF:E8:E8:EC:BF:5D:59:E3:39:89:E3:B1:60:10:2E:C0:88:DD:A5"]}}]

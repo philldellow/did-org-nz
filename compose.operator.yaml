@@ -1,0 +1,30 @@
+# One-off owner-controlled CLI context. Never start this as a persistent application service.
+# Keeps SQLite writes in the same Linux runtime as the running container database.
+services:
+  operator:
+    image: did-platform:0.1.0
+    profiles: [operator]
+    entrypoint: [node,scripts/operator.mjs]
+    command: [queue]
+    user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 384m
+    cpus: 1
+    tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    environment:
+      DATA_DIR: /state
+      VERIFIER_DATA_DIR: /verifier-state
+      SECRETS_DIR: /keys
+      ISSUER_URL: ${ISSUER_URL:-https://localhost:8780}
+      WALLET_URL: ${WALLET_URL:-https://localhost:8781}
+      RP_URL: ${RP_URL:-https://localhost:8782}
+      ISSUER_INTERNAL_URL: http://issuer:18780
+    volumes:
+      - ${DATA_PATH:-./.state/local}:/state
+      - ${VERIFIER_DATA_PATH:-./.state/local-verifier}:/verifier-state
+      - ${SECRET_PATH:-./.secrets/local}:/keys
+      - ${OPERATOR_WORK_PATH:-./.secrets/operator-work}:/operator-work
+    networks: [identity]

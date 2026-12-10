@@ -1,0 +1,26 @@
+node_modules/
+research/node_modules/
+historical/
+.state/
+.secrets/
+.env
+*.log
+artifacts/private/
+research/identity-common-ts/
+research/waltid-identity/
+research/wwallet/
+research/npm/
+research/npm.tgz
+research/walt/data/
+research/walt/private/
+research/walt/config/interop-ca.pem
+research/walt/config/interop-trust.p12
+research/walt/config/wallet-service.conf
+artifacts/
+
+# Working notes and internal material: local only, never published.
+AGENTS.md
+PLAN.md
+HANDOFF.md
+SPEC.md
+CLAUDE.md

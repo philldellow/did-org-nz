@@ -1,0 +1,29 @@
+services:
+  operator:
+    image: did-platform:0.6.6
+    profiles: [operator]
+    entrypoint: [node,scripts/operator.mjs]
+    command: [queue]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: 1
+    pids_limit: 64
+    tmpfs: ["/tmp:size=16m,noexec,nosuid"]
+    environment:
+      DATA_DIR: /state
+      VERIFIER_DATA_DIR: /verifier-state
+      SECRETS_DIR: /keys
+      ISSUER_URL: https://did.org.nz
+      WALLET_URL: https://wallet.did.org.nz
+      RP_URL: https://verify.did.org.nz
+      ISSUER_INTERNAL_URL: http://issuer:18780
+    volumes:
+      - ../.state/public:/state
+      - ../.state/public-verifier:/verifier-state
+      - ../.secrets/public:/keys
+      - ../.secrets/public-operator-work:/operator-work
+      - ../artifacts:/exports
+    networks: [identity,egress]

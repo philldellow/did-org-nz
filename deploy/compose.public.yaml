@@ -1,0 +1,101 @@
+name: did-public
+x-runtime: &runtime
+  image: did-platform:0.6.6
+  restart: unless-stopped
+  init: true
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 160m
+  cpus: 0.5
+  pids_limit: 64
+  tmpfs: ["/tmp:size=8m,noexec,nosuid"]
+  logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+  networks: [identity]
+x-env: &environment
+  DATA_DIR: /state
+  SECRETS_DIR: /keys
+  BIND_HOST: 0.0.0.0
+  ISSUER_URL: https://did.org.nz
+  WALLET_URL: https://wallet.did.org.nz
+  RP_URL: https://verify.did.org.nz
+  ISSUER_INTERNAL_URL: http://issuer:18780
+  SYNTHETIC_DEMO: "1"
+  TRUSTED_PROXY_IPS: 172.29.92.2
+  # Where the "Try it" page sends a visitor for step 2. Remove to show "not open yet".
+  DEMO_UNLOCK_URL: https://dellow.nz/unlock
+  MAX_ACCOUNTS: "100"
+  MAX_PENDING_PER_ACCOUNT: "3"
+  MAX_PENDING_ENROLLMENTS: "200"
+  MAX_ENROLLMENTS_PER_ACCOUNT: "20"
+services:
+  issuer:
+    <<: *runtime
+    networks:
+      identity: {ipv4_address: 172.29.92.3}
+    command: [node,src/service.mjs,issuer]
+    environment: *environment
+    volumes:
+      - ../.state/public:/state
+      - ../.secrets/public/issuer:/keys/issuer:ro
+    healthcheck: {test: [CMD,node,-e,"fetch('http://127.0.0.1:18780/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+  wallet:
+    <<: *runtime
+    networks:
+      identity: {ipv4_address: 172.29.92.4}
+    command: [node,src/service.mjs,wallet]
+    environment: *environment
+    volumes:
+      - ../.state/public/deployment.json:/state/deployment.json:ro
+    healthcheck: {test: [CMD,node,-e,"fetch('http://127.0.0.1:18781/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+  verifier:
+    <<: *runtime
+    networks:
+      identity: {ipv4_address: 172.29.92.5}
+    command: [node,src/service.mjs,verifier]
+    environment:
+      <<: *environment
+      VERIFIER_DATA_DIR: /verifier-state
+      # OpenID Connect provider at /oidc (docs/OIDC-PROVIDER.md). Remove this line to switch it off.
+      OIDC_PROVIDER: "1"
+    volumes:
+      - ../.state/public-verifier:/verifier-state
+      - ../.state/public/deployment.json:/state/deployment.json:ro
+      - ../.state/public/anchor.json:/state/anchor.json:ro
+      - ../.state/public/trust.jws:/state/trust.jws:ro
+      # Public owner-anchor continuity material. At an anchor succession also mount
+      # anchor-succession.json here and recreate the service (a single-file mount keeps the old
+      # file after an atomic replace).
+      - ../.state/public/recovery-commitment.jws:/state/recovery-commitment.jws:ro
+      - ../.secrets/public/verifier:/keys/verifier:ro
+      - ../.secrets/public/oidc:/keys/oidc:ro
+    healthcheck: {test: [CMD,node,-e,"fetch('http://127.0.0.1:18782/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    profiles: [public-route]
+    command: [tunnel,--no-autoupdate,--config,/etc/cloudflared/config.yaml,run]
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+    volumes:
+      - ../.secrets/cloudflare/runtime/config.yaml:/etc/cloudflared/config.yaml:ro
+      - ../.secrets/cloudflare/runtime/tunnel.json:/etc/cloudflared/tunnel.json:ro
+    networks:
+      identity: {ipv4_address: 172.29.92.2}
+      egress: {}
+    depends_on:
+      issuer: {condition: service_healthy}
+      wallet: {condition: service_healthy}
+      verifier: {condition: service_healthy}
+networks:
+  identity:
+    internal: true
+    ipam: {config: [{subnet: 172.29.92.0/28}]}
+  egress: {}

@@ -1,0 +1,80 @@
+# Optional classical interoperability services; use together with compose.yaml.
+# Provision ES256 keys + public pins with setup(), and a TLS leaf whose SAN matches these origins.
+services:
+  issuer:
+    environment:
+      COMPAT_ISSUER_URL: ${COMPAT_ISSUER_URL:-https://host.docker.internal:8783}
+  compatibility-issuer:
+    image: did-platform:0.1.0
+    profiles: [wallet-interop]
+    command: [node,src/compatibility.mjs,issuer]
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    tmpfs: ["/tmp:size=8m,noexec,nosuid"]
+    environment:
+      DATA_DIR: /state
+      SECRETS_DIR: /keys
+      ISSUER_URL: ${ISSUER_URL:-https://localhost:8780}
+      COMPAT_ISSUER_URL: ${COMPAT_ISSUER_URL:-https://host.docker.internal:8783}
+      COMPAT_RP_URL: ${COMPAT_RP_URL:-https://host.docker.internal:8784}
+      COMPAT_BIND: 0.0.0.0
+    volumes:
+      - ${DATA_PATH:-./.state/local}:/state
+      - ${SECRET_PATH:-./.secrets/local}/compatibility:/keys/compatibility:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/key.pem:/keys/tls/key.pem:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/cert.pem:/keys/tls/cert.pem:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/ca.pem:/keys/tls/ca.pem:ro
+    ports: ["127.0.0.1:8783:8783"]
+    logging: {driver: json-file, options: {max-size: "1m", max-file: "2"}}
+    networks: [identity, edge]
+  compatibility-verifier:
+    image: did-platform:0.1.0
+    profiles: [wallet-interop]
+    command: [node,src/compatibility.mjs,verifier]
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    tmpfs: ["/tmp:size=8m,noexec,nosuid"]
+    environment:
+      DATA_DIR: /public
+      COMPAT_VERIFIER_DATA_DIR: /verifier-state
+      SECRETS_DIR: /keys
+      ISSUER_URL: ${ISSUER_URL:-https://localhost:8780}
+      ISSUER_INTERNAL_URL: http://issuer:18780
+      COMPAT_ISSUER_URL: ${COMPAT_ISSUER_URL:-https://host.docker.internal:8783}
+      COMPAT_RP_URL: ${COMPAT_RP_URL:-https://host.docker.internal:8784}
+      COMPAT_BIND: 0.0.0.0
+    volumes:
+      - ${COMPAT_VERIFIER_DATA_PATH:-./.state/compatibility-verifier}:/verifier-state
+      - ${DATA_PATH:-./.state/local}/deployment.json:/public/deployment.json:ro
+      - ${DATA_PATH:-./.state/local}/anchor.json:/public/anchor.json:ro
+      - ${DATA_PATH:-./.state/local}/compatibility-public.json:/public/compatibility-public.json:ro
+      # Owner-anchor continuity (image 0.5.3 or later; the image tag above predates it). Without
+      # these the verifier pins no recovery key and refuses to serve after an anchor replacement.
+      # Add each line only once the file exists (Docker creates a DIRECTORY for a missing file):
+      # - ${DATA_PATH:-./.state/local}/recovery-commitment.jws:/public/recovery-commitment.jws:ro
+      # - ${DATA_PATH:-./.state/local}/anchor-succession.json:/public/anchor-succession.json:ro
+      - ${SECRET_PATH:-./.secrets/local}/compatibility-verifier:/keys/compatibility-verifier:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/key.pem:/keys/tls/key.pem:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/cert.pem:/keys/tls/cert.pem:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/ca.pem:/keys/tls/ca.pem:ro
+    ports: ["127.0.0.1:8784:8784"]
+    logging: {driver: json-file, options: {max-size: "1m", max-file: "2"}}
+    networks: [identity, edge]
+    depends_on:
+      issuer: {condition: service_healthy}
+networks:
+  edge: {}

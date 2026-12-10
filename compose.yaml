@@ -1,0 +1,78 @@
+name: did-platform
+x-common: &common
+  image: did-platform:0.1.0
+  build: .
+  restart: unless-stopped
+  init: true
+  user: "${CONTAINER_UID:-1000}:${CONTAINER_GID:-1000}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 160m
+  cpus: 0.5
+  tmpfs: ["/tmp:size=8m,noexec,nosuid"]
+  logging: {driver: json-file, options: {max-size: "2m", max-file: "2"}}
+  networks: [identity]
+x-env: &env
+  DATA_DIR: /state
+  SECRETS_DIR: /keys
+  BIND_HOST: 0.0.0.0
+  ISSUER_URL: ${ISSUER_URL:-https://localhost:8780}
+  WALLET_URL: ${WALLET_URL:-https://localhost:8781}
+  RP_URL: ${RP_URL:-https://localhost:8782}
+  ISSUER_INTERNAL_URL: http://issuer:18780
+  SYNTHETIC_DEMO: ${SYNTHETIC_DEMO:-0}
+services:
+  issuer:
+    <<: *common
+    command: [node,src/service.mjs,issuer]
+    environment: *env
+    volumes:
+      - ${DATA_PATH:-./.state/local}:/state
+      - ${SECRET_PATH:-./.secrets/local}/issuer:/keys/issuer:ro
+    healthcheck: {test: [CMD,node,-e,"fetch('http://127.0.0.1:18780/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+  wallet:
+    <<: *common
+    command: [node,src/service.mjs,wallet]
+    environment: *env
+    volumes:
+      - ${DATA_PATH:-./.state/local}/deployment.json:/state/deployment.json:ro
+    healthcheck: {test: [CMD,node,-e,"fetch('http://127.0.0.1:18781/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+  verifier:
+    <<: *common
+    command: [node,src/service.mjs,verifier]
+    environment:
+      <<: *env
+      VERIFIER_DATA_DIR: /verifier-state
+    volumes:
+      - ${VERIFIER_DATA_PATH:-./.state/local-verifier}:/verifier-state
+      - ${DATA_PATH:-./.state/local}/deployment.json:/state/deployment.json:ro
+      - ${DATA_PATH:-./.state/local}/anchor.json:/state/anchor.json:ro
+      - ${DATA_PATH:-./.state/local}/trust.jws:/state/trust.jws:ro
+      - ${SECRET_PATH:-./.secrets/local}/verifier:/keys/verifier:ro
+    healthcheck: {test: [CMD,node,-e,"fetch('http://127.0.0.1:18782/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+  proxy:
+    <<: *common
+    command: [node,src/proxy.mjs]
+    networks: [identity,edge]
+    environment:
+      <<: *env
+      PROXY_BIND: 0.0.0.0
+      PROXY_ISSUER: http://issuer:18780
+      PROXY_WALLET: http://wallet:18781
+      PROXY_RP: http://verifier:18782
+    volumes:
+      - ${SECRET_PATH:-./.secrets/local}/tls/key.pem:/keys/tls/key.pem:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/cert.pem:/keys/tls/cert.pem:ro
+      - ${SECRET_PATH:-./.secrets/local}/tls/ca.pem:/keys/tls/ca.pem:ro
+    ports: ["127.0.0.1:${ISSUER_HTTPS_PORT:-8780}:${ISSUER_HTTPS_PORT:-8780}", "127.0.0.1:${WALLET_HTTPS_PORT:-8781}:${WALLET_HTTPS_PORT:-8781}", "127.0.0.1:${RP_HTTPS_PORT:-8782}:${RP_HTTPS_PORT:-8782}"]
+    depends_on:
+      issuer: {condition: service_healthy}
+      wallet: {condition: service_healthy}
+      verifier: {condition: service_healthy}
+    healthcheck: {test: [CMD,node,-e,"require('tls').connect({host:'localhost',port:Number(new URL(process.env.ISSUER_URL).port||443),ca:require('fs').readFileSync('/keys/tls/ca.pem')},function(){process.exit(this.authorized?0:1)}).on('error',()=>process.exit(1))"], interval: 20s, timeout: 4s, retries: 3}
+networks:
+  identity: {internal: true}
+  edge: {}
+

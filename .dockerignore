@@ -1,0 +1,9 @@
+.git
+.state
+.secrets
+node_modules
+historical
+research
+artifacts
+evidence
+*.log
